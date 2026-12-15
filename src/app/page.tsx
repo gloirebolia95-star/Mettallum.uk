@@ -1,18 +1,168 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import {
-  AssetCategory,
-  CatalogItem,
-  CurrencyCode,
-  INITIAL_CATALOG,
-  INITIAL_ORDERS,
-  ORDER_STAGES,
-  OrderStage,
-  PreOrderRecord,
-  convertFromUSD,
-  formatMoney,
-} from "@/lib/catalog";
+
+type AssetCategory =
+  | "All"
+  | "Bakkies"
+  | "Light & Heavy Trucks"
+  | "Excavators"
+  | "Commodities";
+
+type CurrencyCode = "ZAR" | "MZN" | "USD";
+
+type OrderStage =
+  | "Pre-Order Reserved"
+  | "Deposit Paid & Confirmed"
+  | "Ordered from Supplier"
+  | "Inspection / In Transit"
+  | "Ready for Handover";
+
+interface CatalogItem {
+  id: string;
+  name: string;
+  category: Exclude<AssetCategory, "All">;
+  unitLabel: string;
+  basePriceUSD: number;
+  supplierCostUSD: number;
+  minDepositPct: number;
+  leadTimeWeeks: string;
+  incotermsOrHub: string;
+  specs: string;
+}
+
+interface PreOrderRecord {
+  orderId: string;
+  createdAt: string;
+  clientName: string;
+  clientContact: string;
+  deliveryHub: string;
+  itemId: string;
+  itemName: string;
+  category: Exclude<AssetCategory, "All">;
+  quantity: number;
+  currency: CurrencyCode;
+  totalAmount: number;
+  depositAmount: number;
+  supplierCostTotal: number;
+  paymentMode: "Deposit" | "Full Upfront";
+  paymentConfirmed: boolean;
+  supplierPO: string;
+  stage: OrderStage;
+}
+
+const FX_RATES_FROM_USD: Record<CurrencyCode, number> = {
+  USD: 1,
+  ZAR: 18.2,
+  MZN: 63.85,
+};
+
+const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
+  USD: "$",
+  ZAR: "R ",
+  MZN: "MT ",
+};
+
+const ORDER_STAGES: OrderStage[] = [
+  "Pre-Order Reserved",
+  "Deposit Paid & Confirmed",
+  "Ordered from Supplier",
+  "Inspection / In Transit",
+  "Ready for Handover",
+];
+
+const INITIAL_CATALOG: CatalogItem[] = [
+  {
+    id: "bak-hilux-dc",
+    name: "2.8 GD-6 Double Cab 4x4 Bakkie",
+    category: "Bakkies",
+    unitLabel: "unit",
+    basePriceUSD: 34500,
+    supplierCostUSD: 30200,
+    minDepositPct: 35,
+    leadTimeWeeks: "3-5 weeks",
+    incotermsOrHub: "DAP Johannesburg / Maputo",
+    specs: "2.8L Turbo Diesel, 4x4 Low Range, Heavy-Duty Suspension",
+  },
+  {
+    id: "trk-4t-box",
+    name: "4-Ton Dropside / Box Truck",
+    category: "Light & Heavy Trucks",
+    unitLabel: "unit",
+    basePriceUSD: 46000,
+    supplierCostUSD: 40500,
+    minDepositPct: 35,
+    leadTimeWeeks: "4-6 weeks",
+    incotermsOrHub: "DAP SADC Corridor",
+    specs: "Diesel chassis, reinforced cargo deck, fleet telematics ready",
+  },
+  {
+    id: "exc-20t-crawler",
+    name: "20-Ton Hydraulic Crawler Excavator",
+    category: "Excavators",
+    unitLabel: "machine",
+    basePriceUSD: 98000,
+    supplierCostUSD: 86500,
+    minDepositPct: 40,
+    leadTimeWeeks: "6-9 weeks",
+    incotermsOrHub: "CIF Maputo / Durban (SGS Inspected)",
+    specs: "0.9-1.1 m3 bucket capacity, rock breaker hydraulic line, heavy undercarriage",
+  },
+  {
+    id: "cmd-gold-dore",
+    name: "Alluvial / Refinery Gold Lot (Per kg)",
+    category: "Commodities",
+    unitLabel: "kg",
+    basePriceUSD: 78000,
+    supplierCostUSD: 73200,
+    minDepositPct: 50,
+    leadTimeWeeks: "1-3 weeks",
+    incotermsOrHub: "Assay & Custody Verified",
+    specs: "Verified purity grade, assay documentation, armored logistics chain",
+  },
+  {
+    id: "cmd-copper-cath",
+    name: "Copper Cathodes / Concentrate Lot (Per MT)",
+    category: "Commodities",
+    unitLabel: "MT",
+    basePriceUSD: 9100,
+    supplierCostUSD: 8400,
+    minDepositPct: 40,
+    leadTimeWeeks: "3-6 weeks",
+    incotermsOrHub: "CIF Port / Border Weighbridge",
+    specs: "Grade A / contracted assay spec, weight bridge certificate, export/import docs",
+  },
+];
+
+const INITIAL_ORDERS: PreOrderRecord[] = [
+  {
+    orderId: "PO-2026-1041",
+    createdAt: "2026-12-10",
+    clientName: "Maputo Corridor Logistics Lda",
+    clientContact: "ops@maputocorridor.example",
+    deliveryHub: "Maputo, Mozambique",
+    itemId: "bak-hilux-dc",
+    itemName: "2.8 GD-6 Double Cab 4x4 Bakkie",
+    category: "Bakkies",
+    quantity: 2,
+    currency: "USD",
+    totalAmount: 69000,
+    depositAmount: 24150,
+    supplierCostTotal: 60400,
+    paymentMode: "Deposit",
+    paymentConfirmed: true,
+    supplierPO: "SUP-2026-882",
+    stage: "Ordered from Supplier",
+  },
+];
+
+function convertFromUSD(amountUSD: number, currency: CurrencyCode): number {
+  return Math.round(amountUSD * FX_RATES_FROM_USD[currency]);
+}
+
+function formatMoney(amount: number, currency: CurrencyCode): string {
+  return `${CURRENCY_SYMBOLS[currency]}${amount.toLocaleString("en-US")}`;
+}
 
 const CATEGORIES: AssetCategory[] = [
   "All",
@@ -42,7 +192,6 @@ export default function PreOrderPortalPage() {
   const [catalog, setCatalog] = useState<CatalogItem[]>(INITIAL_CATALOG);
   const [orders, setOrders] = useState<PreOrderRecord[]>(INITIAL_ORDERS);
 
-  // Pre-order form state
   const [selectedItemId, setSelectedItemId] = useState<string>(
     INITIAL_CATALOG[0].id
   );
@@ -57,10 +206,8 @@ export default function PreOrderPortalPage() {
   const [lastCreatedOrder, setLastCreatedOrder] =
     useState<PreOrderRecord | null>(null);
 
-  // Supplier PO input map per orderId
   const [poDrafts, setPoDrafts] = useState<Record<string, string>>({});
 
-  // Add catalog item form state
   const [newName, setNewName] = useState("");
   const [newCategory, setNewCategory] =
     useState<Exclude<AssetCategory, "All">>("Excavators");
@@ -68,7 +215,7 @@ export default function PreOrderPortalPage() {
   const [newPriceUSD, setNewPriceUSD] = useState("50000");
   const [newCostUSD, setNewCostUSD] = useState("44000");
   const [newDepositPct, setNewDepositPct] = useState("40");
-  const [newLeadTime, setNewLeadTime] = useState("4–6 weeks");
+  const [newLeadTime, setNewLeadTime] = useState("4-6 weeks");
   const [newSpecs, setNewSpecs] = useState(
     "Standard export & inspection specification"
   );
@@ -203,7 +350,7 @@ export default function PreOrderPortalPage() {
           ? costNum
           : Math.round(priceNum * 0.88),
       minDepositPct: depNum,
-      leadTimeWeeks: newLeadTime.trim() || "4–6 weeks",
+      leadTimeWeeks: newLeadTime.trim() || "4-6 weeks",
       incotermsOrHub: "DAP / CIF Regional Hub",
       specs: newSpecs.trim() || "Pre-order specification",
     };
@@ -251,7 +398,6 @@ export default function PreOrderPortalPage() {
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      {/* Header */}
       <header className="flex flex-col gap-4 border-b border-slate-800 pb-6 md:flex-row md:items-center md:justify-between">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
@@ -261,7 +407,7 @@ export default function PreOrderPortalPage() {
             Bakkies, Trucks, Excavators &amp; Commodities Desk
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Client reserves &amp; pays deposit/settlement first → you issue the
+            Client reserves &amp; pays deposit/settlement first then you issue the
             supplier purchase order and track delivery to handover.
           </p>
         </div>
@@ -284,7 +430,6 @@ export default function PreOrderPortalPage() {
         </div>
       </header>
 
-      {/* Navigation Tabs */}
       <nav className="mt-6 flex flex-wrap gap-2">
         <button
           type="button"
@@ -321,10 +466,8 @@ export default function PreOrderPortalPage() {
         </button>
       </nav>
 
-      {/* TAB 1: CATALOG + PRE-ORDER FORM */}
       {activeTab === "catalog" && (
         <section className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
-          {/* Left 2 Columns: Filter + Catalog */}
           <div className="space-y-5 lg:col-span-2">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap gap-2">
@@ -407,7 +550,6 @@ export default function PreOrderPortalPage() {
             </div>
           </div>
 
-          {/* Right Column: Pre-Order Quote & Reservation */}
           <aside className="rounded-xl border border-slate-800 bg-slate-900 p-5">
             <h2 className="text-lg font-semibold text-white">
               Create Client Pre-Order
@@ -514,10 +656,12 @@ export default function PreOrderPortalPage() {
                 />
               </div>
 
-              {/* Quote Breakdown */}
               <div className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs">
                 <div className="flex justify-between text-slate-300">
-                  <span>Estimated Total ({quotePreview.safeQty} {activeItem.unitLabel})</span>
+                  <span>
+                    Estimated Total ({quotePreview.safeQty}{" "}
+                    {activeItem.unitLabel})
+                  </span>
                   <span className="font-semibold text-white">
                     {formatMoney(quotePreview.totalAmount, currency)}
                   </span>
@@ -570,7 +714,6 @@ export default function PreOrderPortalPage() {
         </section>
       )}
 
-      {/* TAB 2: CLIENT ORDER TRACKER */}
       {activeTab === "tracker" && (
         <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="text-lg font-semibold text-white">
@@ -607,8 +750,9 @@ export default function PreOrderPortalPage() {
                     {trackedOrder.itemName} × {trackedOrder.quantity}
                   </h3>
                   <p className="text-xs text-slate-400">
-                    Client: {trackedOrder.clientName} ({trackedOrder.clientContact}
-                    ) · Hub: {trackedOrder.deliveryHub}
+                    Client: {trackedOrder.clientName} (
+                    {trackedOrder.clientContact}) · Hub:{" "}
+                    {trackedOrder.deliveryHub}
                   </p>
                 </div>
                 <div className="text-right">
@@ -625,7 +769,6 @@ export default function PreOrderPortalPage() {
                 </div>
               </div>
 
-              {/* 5-Stage Progress */}
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
                 {ORDER_STAGES.map((st, idx) => {
                   const currentIdx = ORDER_STAGES.indexOf(trackedOrder.stage);
@@ -683,7 +826,6 @@ export default function PreOrderPortalPage() {
         </section>
       )}
 
-      {/* TAB 3: DEALER / BROKER SUPPLIER FULFILLMENT DESK */}
       {activeTab === "admin" && (
         <section className="mt-6 space-y-6">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -719,7 +861,6 @@ export default function PreOrderPortalPage() {
             </div>
           </div>
 
-          {/* Orders Queue */}
           <div className="space-y-4">
             {orders.map((ord) => (
               <div
@@ -789,7 +930,6 @@ export default function PreOrderPortalPage() {
                   </div>
                 </div>
 
-                {/* Supplier Order Execution Bar */}
                 <div className="mt-4 flex flex-col gap-2 border-t border-slate-800 pt-3 sm:flex-row sm:items-center">
                   <input
                     type="text"
@@ -820,7 +960,6 @@ export default function PreOrderPortalPage() {
             ))}
           </div>
 
-          {/* Add New Pre-Order Listing */}
           <form
             onSubmit={handleAddCatalogItem}
             className="rounded-xl border border-slate-800 bg-slate-900 p-5"
@@ -847,7 +986,9 @@ export default function PreOrderPortalPage() {
                 className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
               >
                 <option value="Bakkies">Bakkies</option>
-                <option value="Light & Heavy Trucks">Light &amp; Heavy Trucks</option>
+                <option value="Light & Heavy Trucks">
+                  Light &amp; Heavy Trucks
+                </option>
                 <option value="Excavators">Excavators</option>
                 <option value="Commodities">Commodities</option>
               </select>
@@ -885,7 +1026,7 @@ export default function PreOrderPortalPage() {
                 type="text"
                 value={newLeadTime}
                 onChange={(e) => setNewLeadTime(e.target.value)}
-                placeholder="Lead time (e.g., 4–6 weeks)"
+                placeholder="Lead time (e.g., 4-6 weeks)"
                 className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
               />
               <input
