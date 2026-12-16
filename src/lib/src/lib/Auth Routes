@@ -1,0 +1,58 @@
+import { NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase-admin";
+import {
+  COOKIE_NAME,
+  signSession,
+  verifyPasscode,
+  type Role,
+} from "@/lib/auth";
+
+export async function POST(req: Request) {
+  try {
+    const { username, passcode } = await req.json();
+    const cleanUser = String(username || "").trim().toLowerCase();
+    const rawPasscode = String(passcode || "");
+
+    if (!cleanUser || !rawPasscode) {
+      return NextResponse.json(
+        { error: "Username and passcode are required." },
+        { status: 400 }
+      );
+    }
+
+    const { data: user, error } = await supabaseAdmin
+      .from("portal_users")
+      .select("username, role, passcode_hash")
+      .eq("username", cleanUser)
+      .single();
+
+    if (error || !user || !verifyPasscode(rawPasscode, user.passcode_hash)) {
+      return NextResponse.json(
+        { error: "Invalid username or passcode." },
+        { status: 401 }
+      );
+    }
+
+    const role = user.role as Role;
+    const token = signSession({ username: user.username, role });
+
+    const res = NextResponse.json({
+      user: { username: user.username, role },
+    });
+
+    res.cookies.set(COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 7,
+    });
+
+    return res;
+  } catch {
+    return NextResponse.json(
+      { error: "Unable to process login." },
+      { status: 500 }
+    );
+  }
+}
